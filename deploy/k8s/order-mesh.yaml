@@ -1,0 +1,123 @@
+# order-mesh on Kubernetes (tested on kind from GitHub Actions; see scripts/ci_kind.sh).
+# risk is a StatefulSet behind a headless Service so the gateway can address each replica
+# (risk-0.risk, risk-1.risk); the matcher keeps its journal in an emptyDir, which survives a
+# container restart (kill -9 -> kubelet restarts the container in the same pod).
+apiVersion: v1
+kind: Service
+metadata: {name: matcher}
+spec:
+  selector: {app: matcher}
+  ports: [{name: orders, port: 7301}, {name: fills, port: 7401}, {name: metrics, port: 9301}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: matcher}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: matcher}}
+  template:
+    metadata:
+      labels: {app: matcher}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9301"}
+    spec:
+      containers:
+        - name: matcher
+          image: order-mesh:local
+          imagePullPolicy: Never
+          args: [matcher, --port, "7301", --fill-port, "7401", --transport, tcp, --journal, /data/matcher.journal,
+                 --reserve, "1000000", --metrics, "9301"]
+          volumeMounts: [{name: journal, mountPath: /data}]
+          readinessProbe: {tcpSocket: {port: 7401}, periodSeconds: 1}
+      volumes: [{name: journal, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: risk}
+spec:
+  clusterIP: None
+  selector: {app: risk}
+  ports: [{name: orders, port: 7201}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: risk}
+spec:
+  serviceName: risk
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: risk}}
+  template:
+    metadata:
+      labels: {app: risk}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9211"}
+    spec:
+      containers:
+        - name: risk
+          image: order-mesh:local
+          imagePullPolicy: Never
+          args: [risk, --port, "7201", --transport, tcp, --matcher, "matcher:7301", --metrics, "9211"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gw}
+spec:
+  selector: {app: gw}
+  ports: [{name: orders, port: 7101}, {name: metrics, port: 9101}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gw}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: gw}}
+  template:
+    metadata:
+      labels: {app: gw}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9101"}
+    spec:
+      containers:
+        - name: gw
+          image: order-mesh:local
+          imagePullPolicy: Never
+          args: [gw, --port, "7101", --transport, tcp, --risk, "risk-0.risk:7201,risk-1.risk:7201", --metrics, "9101"]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: positions}
+spec:
+  selector: {app: positions}
+  ports: [{name: http, port: 9601}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: positions}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: positions}}
+  template:
+    metadata:
+      labels: {app: positions}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9601"}
+    spec:
+      containers:
+        - name: positions
+          image: order-mesh:local
+          imagePullPolicy: Never
+          args: [positions, --fills, "matcher:7401", --http, ":9601"]
+          readinessProbe: {httpGet: {path: /summary, port: 9601}, periodSeconds: 1}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mdpub}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mdpub}}
+  template:
+    metadata: {labels: {app: mdpub}}
+    spec:
+      containers:
+        - name: mdpub
+          image: order-mesh:local
+          imagePullPolicy: Never
+          args: [mdpub, --port, "7501", --matcher, "matcher:7401", --metrics, "9501"]

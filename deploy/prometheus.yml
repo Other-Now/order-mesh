@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 1s
+scrape_configs:
+  - job_name: order-mesh
+    static_configs:
+      - targets: ["gw:9101", "risk1:9211", "risk2:9212", "matcher:9301", "mdpub:9501", "positions:9601"]

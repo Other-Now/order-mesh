@@ -1,0 +1,41 @@
+# Whole stack + Prometheus. Ports published on the host: gw 7101, md-pub 7501, metrics 91xx/92xx,
+# positions 9601, Prometheus 9090.   docker compose up -d --build
+x-svc: &svc
+  image: order-mesh:local
+  build: .
+  restart: always   # a kill -9'd service is restarted in the same container (journal volume kept)
+
+services:
+  matcher:
+    <<: *svc
+    command: [matcher, --port, "7301", --fill-port, "7401", --transport, "${TRANSPORT:-tcp}",
+              --journal, /data/matcher.journal, --metrics, "9301"]
+    volumes: [journal:/data]
+    ports: ["9301:9301"]
+  risk1:
+    <<: *svc
+    command: [risk, --id, "1", --port, "7201", --transport, "${TRANSPORT:-tcp}", --matcher, "matcher:7301", --metrics, "9211"]
+    ports: ["9211:9211"]
+  risk2:
+    <<: *svc
+    command: [risk, --id, "2", --port, "7201", --transport, "${TRANSPORT:-tcp}", --matcher, "matcher:7301", --metrics, "9212"]
+    ports: ["9212:9212"]
+  gw:
+    <<: *svc
+    command: [gw, --port, "7101", --transport, "${TRANSPORT:-tcp}", --risk, "risk1:7201,risk2:7201", --metrics, "9101"]
+    ports: ["7101:7101", "9101:9101"]
+  mdpub:
+    <<: *svc
+    command: [mdpub, --port, "7501", --matcher, "matcher:7401", --metrics, "9501"]
+    ports: ["7501:7501", "9501:9501"]
+  positions:
+    <<: *svc
+    command: [positions, --fills, "matcher:7401", --http, ":9601"]
+    ports: ["9601:9601"]
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: [./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["9090:9090"]
+
+volumes:
+  journal:

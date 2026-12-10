@@ -1,0 +1,11 @@
+// gRPC transport for one service hop. A Frame carries N packed 160-byte Msg records: the writer
+// coalesces whatever is queued, exactly like the TCP transport's batch mode, so the comparison
+// isolates the transport (HTTP/2 + gRPC framing + thread hand-off) rather than serialization.
+syntax = "proto3";
+package om;
+
+message Frame { bytes data = 1; }
+
+service MeshHop {
+  rpc Stream(stream Frame) returns (stream Frame);
+}
