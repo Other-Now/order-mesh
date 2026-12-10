@@ -32,17 +32,19 @@ poll() {
 M='curl -s matcher:9301/metrics'
 COND_MATCHER="$M | awk '/^om_orders_total|^om_dedup_total/ {s+=\$2} END {exit !(s>0)}'"
 COND_RISK="curl -s localhost:9101/metrics | awk '/^om_risk_links_up/ {exit !(\$2==2)}'"
-COND_POS="p=\$(curl -s positions:9601/summary | sed 's/.*\"fills\":\\([0-9]*\\).*/\\1/'); m=\$($M | awk '/^om_fills_total/ {printf \"%d\", \$2}'); [ -n \"\$p\" ] && [ \"\$p\" -gt 0 ] && [ \"\$p\" = \"\$m\" ]"
+# positions restarts empty and resubscribes from seq 0: recovered = re-applied every fill that existed at the kill
+cond_pos() { echo "curl -s positions:9601/metrics | awk '/^om_positions_fills_applied/ {exit !(\$2>=$1)}'"; }
 
 run_loadgen --rate "$RATE" --secs "$SECS" --warmup 0 --label "kill-$ENV" >/tmp/kill_lg.json 2>/tmp/kill_lg.err &
 LG=$!
 step=$(( SECS / 4 ))
 rec=()
-for v in "matcher matcher $COND_MATCHER" "$RISK1 risk $COND_RISK" "positions positions $COND_POS"; do
+for v in "matcher matcher $COND_MATCHER" "$RISK1 risk $COND_RISK" "positions positions POS"; do
   sleep "$step"
   set -- $v
   svc=$1 bin=$2
   cond=${v#"$svc $bin "}
+  if [ "$cond" = POS ]; then cond=$(cond_pos "$(in_net curl -s matcher:9301/metrics | awk '/^om_fills_total/ {printf "%d", $2}')"); fi
   t0=$(now_ms)
   kill_in "$svc" "$bin" || true
   t1=$(poll "$cond")

@@ -24,7 +24,7 @@ jobs:
         run: $HOME/om-build/unit_tests
       - name: sanitizer build + unit tests
         run: |
-          BUILD_DIR=$HOME/om-asan CMAKE_ARGS=-DSANITIZE=ON bash scripts/build.sh unit_tests
+          BUILD_DIR=$HOME/om-asan CMAKE_ARGS=-DSANITIZE=ON bash scripts/build.sh --target unit_tests
           $HOME/om-asan/unit_tests
       - name: bench (runner, short)
         run: |
