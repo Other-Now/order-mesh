@@ -1,0 +1,2 @@
+fsync naive @50000 (last rep): 
+fsync group @50000 (last rep): {"svc":"matcher","orders":392056,"dedup":0,"journal_records":392056,"journal_writes":2837,"fills":432378,"fill_digest":"439c16be0a8290fc","resting":251,"recovered":0,"msgs_in":392056,"reads":2837,"msgs_out":392056,"writes":2838}

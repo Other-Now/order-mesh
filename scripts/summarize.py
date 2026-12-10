@@ -136,6 +136,13 @@ def main():
         sweep_tables(jm, md)
         md.append("\n" + "\n".join(f"- {l.strip()}" for l in open(os.path.join(D, "journal_writes.txt"))) if os.path.exists(os.path.join(D, "journal_writes.txt")) else "")
 
+    fs = runs_with_cpu(load("fsync.jsonl"))
+    if fs:
+        md.append("\n## Journal with --fsync 1: fdatasync per order (naive) vs per batch (group commit)\n")
+        md.append("In the naive rows `lost` means *not acked before loadgen stopped waiting* (5 s after the last send): "
+                  "the matcher was still working through the backlog; nothing was dropped.")
+        sweep_tables(fs, md)
+
     kl = load("kill.jsonl")
     if kl:
         md.append("\n## kill -9 under load\n")
